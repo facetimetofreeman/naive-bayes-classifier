@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Naive Bayes</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="style.css">
+
+</head>
+<body>
+
+    <div id="login-container">
+        <h2>Login Aplikasi Naive Bayes</h2>
+        <p>Gunakan *user: admin, *pass: admin</p>
+        <form id="login-form">
+            <input type="text" id="username" placeholder="Username" value="admin" required>
+            <input type="password" id="password" placeholder="Password" value="admin" required>
+            <button type="submit">Login</button>
+        </form>
+    </div>
+
+    <div id="app-container" class="hidden">
+        
+        <header>
+            <h1>Dashboard Prediksi Pembelian Laptop (Naive Bayes)</h1>
+            <button id="logout-btn">Logout</button>
+        </header>
+        
+        <div class="main-layout">
+            
+            <nav id="sidebar">
+                <h3>Menu Utama</h3>
+                
+                <input type="file" id="upload-dataset" accept=".csv">
+                <label for="upload-dataset" id="upload-label">📤 Upload Dataset (.csv)</label>
+
+                <button id="manual-calc-btn" disabled>🧮 Hitungan Manual</button>
+                <button id="graph-btn" disabled>📊 Tampilkan Grafik</button>
+                <button id="download-btn" disabled>💾 Download Dataset</button>
+            </nav>
+            
+            <main id="content-area">
+                <div id="welcome-message" class="content-section">
+                    <h2>Selamat Datang, Admin!</h2>
+                    <p>Silakan upload dataset (.csv) dengan kolom: brand, ram_gb, storage_gb, cpu, gpu, price_range, os, label.</p>
+                </div>
+                
+                <div id="data-preview" class="content-section hidden">
+                    <h3>Data Preview (Menampilkan Semua Data)</h3>
+                    <div id="data-preview-container"></div>
+                </div>
+
+                <div id="chart-container" class="content-section hidden">
+                    <h3>Grafik Distribusi Label</h3>
+                    <canvas id="myChart"></canvas>
+                </div>
+
+                <div id="result-display" class="content-section hidden">
+                    <h3>Hasil Prediksi</h3>
+                    <pre id="prediction-output"></pre>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <div id="manual-calc-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Hitung Prediksi Manual</h2>
+                <span id="close-modal-btn" class="close-btn">&times;</span>
+            </div>
+            <form id="manual-form">
+                <div class="modal-body">
+                    <p>Masukkan spesifikasi laptop untuk diprediksi:</p>
+                    <div class="form-grid">
+                        <div>
+                            <label for="input-ram-gb">RAM (GB)</label>
+                            <select id="input-ram-gb" required>
+                                <option value="">-- Pilih RAM --</option>
+                                <option value="8">8 GB</option>
+                                <option value="16">16 GB</option>
+                                <option value="32">32 GB</option>
+                            </select>
+                            
+                            <label for="input-storage-gb">Storage (GB)</label>
+                            <select id="input-storage-gb" required>
+                                <option value="">-- Pilih Storage --</option>
+                                <option value="256">256 GB</option>
+                                <option value="512">512 GB</option>
+                                <option value="1024">1024 GB</option>
+                            </select>
+
+                            <label for="input-brand">Brand</label>
+                            <select id="input-brand" required>
+                                <option value="">-- Pilih Brand --</option>
+                            </select>
+
+                            <label for="input-cpu">CPU</label>
+                            <select id="input-cpu" required>
+                                <option value="">-- Pilih CPU --</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="input-gpu">GPU</label>
+                            <select id="input-gpu" required>
+                                <option value="">-- Pilih GPU --</option>
+                            </select>
+
+                            <label for="input-price-range">Price Range</label>
+                            <select id="input-price-range" required>
+                                <option value="">-- Pilih Price Range --</option>
+                            </select>
+
+                            <label for="input-os">OS</label>
+                            <select id="input-os" required>
+                                <option value="">-- Pilih OS --</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" id="predict-btn">Prediksi</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            
+            // --- Variabel Global ---
+            let rawData = [];
+            let headers = [];
+            let classColumn = 'label'; 
+            let features = [];
+            let numericalFeatures = ['ram_gb', 'storage_gb']; // Tetap sebagai fitur numerik untuk perhitungan Naive Bayes
+            let categoricalFeatures = ['brand', 'cpu', 'gpu', 'price_range', 'os'];
+            
+            let trainedModel = null;
+            let chartInstance = null;
+
+            // --- 1. Elemen UI ---
+            const loginContainer = document.getElementById('login-container');
+            const appContainer = document.getElementById('app-container');
+            const loginForm = document.getElementById('login-form');
+            const logoutBtn = document.getElementById('logout-btn');
+            
+            const usernameInput = document.getElementById('username');
+            const passwordInput = document.getElementById('password');
+            
+            const uploadInput = document.getElementById('upload-dataset');
+            const manualCalcBtn = document.getElementById('manual-calc-btn');
+            const graphBtn = document.getElementById('graph-btn');
+            const downloadBtn = document.getElementById('download-btn');
+            
+            const welcomeMessage = document.getElementById('welcome-message');
+            const dataPreview = document.getElementById('data-preview');
+            const dataPreviewContainer = document.getElementById('data-preview-container');
+            const chartContainer = document.getElementById('chart-container');
+            const resultDisplay = document.getElementById('result-display');
+            const predictionOutput = document.getElementById('prediction-output');
+
+            const modal = document.getElementById('manual-calc-modal');
+            const closeModalBtn = document.getElementById('close-modal-btn');
+            const manualForm = document.getElementById('manual-form');
+            
+            const modalSelects = {
+                brand: document.getElementById('input-brand'),
+                cpu: document.getElementById('input-cpu'),
+                gpu: document.getElementById('input-gpu'),
+                price_range: document.getElementById('input-price-range'),
+                os: document.getElementById('input-os')
+            };
+
+            // --- 2. Logika Login & Logout ---
+            loginForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                if (usernameInput.value === 'admin' && passwordInput.value === 'admin') {
+                    loginContainer.classList.add('hidden');
+                    appContainer.classList.remove('hidden');
+                } else {
+                    alert('Username atau Password salah!');
+                }
+            });
+
+            logoutBtn.addEventListener('click', function() {
+                appContainer.classList.add('hidden');
+                loginContainer.classList.remove('hidden');
+                loginForm.reset();
+                resetApp();
+            });
+
+            function resetApp() {
+                rawData = [];
+                headers = [];
+                features = [];
+                trainedModel = null;
+                if (chartInstance) chartInstance.destroy();
+                
+                manualCalcBtn.disabled = true;
+                graphBtn.disabled = true;
+                downloadBtn.disabled = true;
+
+                welcomeMessage.classList.remove('hidden');
+                dataPreview.classList.add('hidden');
+                chartContainer.classList.add('hidden');
+                resultDisplay.classList.add('hidden');
+                dataPreviewContainer.innerHTML = '';
+                
+                for (const key in modalSelects) {
+                    modalSelects[key].innerHTML = `<option value="">-- Pilih ${key} --</option>`;
+                }
+                
+                // Reset dropdown RAM dan Storage ke nilai awal
+                document.getElementById('input-ram-gb').selectedIndex = 0;
+                document.getElementById('input-storage-gb').selectedIndex = 0;
+            }
+
+            // --- 3. Logika Upload & Parsing CSV ---
+            uploadInput.addEventListener('change', function(e) {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                Papa.parse(file, {
+                    header: true,
+                    skipEmptyLines: true,
+                    dynamicTyping: true, 
+                    complete: function(results) {
+                        try {
+                            resetApp();
+                            
+                            rawData = results.data;
+                            headers = results.meta.fields;
+
+                            if (!headers.includes(classColumn)) {
+                                throw new Error(`Dataset harus memiliki kolom target bernama '${classColumn}'.`);
+                            }
+                            const allFeatures = [...numericalFeatures, ...categoricalFeatures];
+                            for (const f of allFeatures) {
+                                if (!headers.includes(f)) {
+                                    throw new Error(`Dataset kehilangan kolom fitur: '${f}'.`);
+                                }
+                            }
+                            
+                            features = headers.filter(h => h !== classColumn && allFeatures.includes(h));
+                            
+                            displayDataPreview(rawData);
+                            dataPreview.classList.remove('hidden');
+                            welcomeMessage.classList.add('hidden');
+
+                            trainedModel = trainModel(rawData);
+                            console.log("Model dilatih:", trainedModel);
+
+                            populateModalOptions(rawData);
+
+                            manualCalcBtn.disabled = false;
+                            graphBtn.disabled = false;
+                            downloadBtn.disabled = false;
+
+                            alert('Dataset berhasil di-upload dan model telah dilatih!');
+                        } catch (error) {
+                            alert('Error: ' + error.message);
+                            resetApp();
+                        }
+                    },
+                    error: function(err, file) {
+                        alert('Gagal mem-parsing file: ' + err.message);
+                        resetApp();
+                    }
+                });
+            });
+
+            function displayDataPreview(data) {
+                const table = document.createElement('table');
+                const thead = document.createElement('thead');
+                const tbody = document.createElement('tbody');
+                const headerRow = document.createElement('tr');
+                
+                headers.forEach(h => {
+                    const th = document.createElement('th');
+                    th.textContent = h;
+                    headerRow.appendChild(th);
+                });
+                thead.appendChild(headerRow);
+                
+                data.forEach(row => {
+                    const tr = document.createElement('tr');
+                    headers.forEach(h => {
+                        const td = document.createElement('td');
+                        td.textContent = row[h];
+                        tr.appendChild(td);
+                    });
+                    tbody.appendChild(tr);
+                });
+
+                table.appendChild(thead);
+                table.appendChild(tbody);
+                dataPreviewContainer.innerHTML = '';
+                dataPreviewContainer.appendChild(table);
+            }
+
+            function populateModalOptions(data) {
+                // Hanya mengisi Brand, CPU, GPU, Price Range, dan OS (yang kategorikal)
+                const featureToPopulate = categoricalFeatures.filter(f => f !== 'ram_gb' && f !== 'storage_gb');
+
+                featureToPopulate.forEach(feature => {
+                    const selectElement = modalSelects[feature];
+                    if (!selectElement) return; 
+                    
+                    const uniqueValues = [...new Set(data.map(row => row[feature]))];
+                    selectElement.innerHTML = `<option value="">-- Pilih ${feature} --</option>`; 
+                    
+                    uniqueValues.forEach(val => {
+                        if (val) { 
+                            const option = document.createElement('option');
+                            option.value = val;
+                            option.textContent = val;
+                            selectElement.appendChild(option);
+                        }
+                    });
+                });
+            }
+
+            // --- 4. Inti Logika Naive Bayes ---
+
+            function getMean(arr) {
+                return arr.reduce((acc, val) => acc + val, 0) / arr.length;
+            }
+
+            function getVariance(arr, mean) {
+                const variance = arr.reduce((acc, val) => acc + Math.pow(val - mean, 2), 0) / arr.length;
+                return variance + 1e-9;
+            }
+
+            function gaussianProbability(x, mean, variance) {
+                const constant = 1 / Math.sqrt(2 * Math.PI * variance);
+                const exponent = -Math.pow(x - mean, 2) / (2 * variance);
+                return constant * Math.exp(exponent);
+            }
+
+            function trainModel(data) {
+                const model = {
+                    priors: {},
+                    likelihoods: {}
+                };
+                const totalSamples = data.length;
+                const classes = [...new Set(data.map(row => row[classColumn]))];
+
+                classes.forEach(k => {
+                    const dataPerClass = data.filter(row => row[classColumn] === k);
+                    const classCount = dataPerClass.length;
+                    
+                    model.priors[k] = classCount / totalSamples;
+                    model.likelihoods[k] = {};
+
+                    features.forEach(feature => {
+                        const values = dataPerClass.map(row => row[feature]);
+
+                        if (numericalFeatures.includes(feature)) {
+                            // Gaussian
+                            const mean = getMean(values);
+                            const variance = getVariance(values, mean);
+                            model.likelihoods[k][feature] = { mean, variance };
+                        
+                        } else if (categoricalFeatures.includes(feature)) {
+                            // Categorical (dengan Laplace Smoothing)
+                            const featureCounts = {};
+                            const totalUniqueFeatureValues = new Set(data.map(row => row[feature])).size;
+                            
+                            values.forEach(v => {
+                                featureCounts[v] = (featureCounts[v] || 0) + 1;
+                            });
+                            
+                            const likelihoods = {};
+                            const smoothing = 1; 
+                            
+                            for (const [value, count] of Object.entries(featureCounts)) {
+                                likelihoods[value] = (count + smoothing) / (classCount + totalUniqueFeatureValues);
+                            }
+                            likelihoods['_default'] = smoothing / (classCount + totalUniqueFeatureValues);
+                            
+                            model.likelihoods[k][feature] = likelihoods;
+                        }
+                    });
+                });
+                return model;
+            }
+
+            function predict(newData, model) {
+                const probabilities = {};
+                const classes = Object.keys(model.priors);
+
+                classes.forEach(k => {
+                    probabilities[k] = Math.log(model.priors[k]);
+
+                    features.forEach(feature => {
+                        const value = newData[feature];
+                        
+                        if (numericalFeatures.includes(feature)) {
+                            // Log-Likelihood Gaussian
+                            const { mean, variance } = model.likelihoods[k][feature];
+                            const prob = gaussianProbability(Number(value), mean, variance);
+                            if (prob > 1e-10) { 
+                                probabilities[k] += Math.log(prob);
+                            } else {
+                                probabilities[k] += Math.log(1e-10); 
+                            }
+                        
+                        } else if (categoricalFeatures.includes(feature)) {
+                            // Log-Likelihood Kategorikal
+                            const likelihoods = model.likelihoods[k][feature];
+                            const prob = likelihoods[value] || likelihoods['_default'];
+                            probabilities[k] += Math.log(prob);
+                        }
+                    });
+                });
+
+                let bestClass = null;
+                let maxProb = -Infinity;
+                for (const [k, prob] of Object.entries(probabilities)) {
+                    if (prob > maxProb) {
+                        maxProb = prob;
+                        bestClass = k;
+                    }
+                }
+                
+                const normalizedProbs = {};
+                let sumExp = 0;
+                for(const k in probabilities) {
+                    const expProb = Math.exp(probabilities[k] - maxProb);
+                    normalizedProbs[k] = expProb;
+                    sumExp += expProb;
+                }
+                for(const k in normalizedProbs) {
+                    normalizedProbs[k] = (normalizedProbs[k] / sumExp) * 100;
+                }
+
+                return {
+                    prediction: bestClass,
+                    probabilities: normalizedProbs
+                };
+            }
+
+            // --- 5. Logika Tombol Menu ---
+
+            manualCalcBtn.addEventListener('click', () => {
+                modal.style.display = 'block';
+                resultDisplay.classList.add('hidden'); 
+            });
+            closeModalBtn.addEventListener('click', () => {
+                modal.style.display = 'none';
+            });
+            window.addEventListener('click', (e) => {
+                if (e.target == modal) {
+                    modal.style.display = 'none';
+                }
+            });
+
+            // Form Prediksi Manual (Diperbaiki untuk mengambil nilai dari SELECT)
+            manualForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                
+                const newData = {
+                    // Mengambil nilai dari SELECT (dropdown), masih diubah ke Number
+                    'ram_gb': Number(document.getElementById('input-ram-gb').value),
+                    'storage_gb': Number(document.getElementById('input-storage-gb').value),
+                    
+                    'brand': document.getElementById('input-brand').value,
+                    'cpu': document.getElementById('input-cpu').value,
+                    'gpu': document.getElementById('input-gpu').value,
+                    'price_range': document.getElementById('input-price-range').value,
+                    'os': document.getElementById('input-os').value
+                };
+
+                const result = predict(newData, trainedModel);
+
+                let output = `Input Data:\n`;
+                output += `  - RAM (GB): ${newData.ram_gb}\n`;
+                output += `  - Storage (GB): ${newData.storage_gb}\n`;
+                output += `  - Brand: ${newData.brand}\n`;
+                output += `  - CPU: ${newData.cpu}\n`;
+                output += `  - GPU: ${newData.gpu}\n`;
+                output += `  - Price Range: ${newData.price_range}\n`;
+                output += `  - OS: ${newData.os}\n\n`;
+                output += `=================================\n`;
+                output += `HASIL PREDIKSI: ${result.prediction.toUpperCase()}\n`;
+                output += `=================================\n\n`;
+                output += `Detail Probabilitas:\n`;
+                for (const [k, prob] of Object.entries(result.probabilities)) {
+                    output += `  - ${k}: ${prob.toFixed(4)} %\n`;
+                }
+
+                predictionOutput.textContent = output;
+                resultDisplay.classList.remove('hidden');
+                modal.style.display = 'none';
+                manualForm.reset();
+            });
+
+
+            graphBtn.addEventListener('click', () => {
+                if (chartInstance) {
+                    chartInstance.destroy(); 
+                }
+                dataPreview.classList.add('hidden');
+                resultDisplay.classList.add('hidden');
+                chartContainer.classList.remove('hidden');
+
+                const classCounts = {};
+                rawData.forEach(row => {
+                    const k = row[classColumn];
+                    classCounts[k] = (classCounts[k] || 0) + 1;
+                });
+
+                const labels = Object.keys(classCounts);
+                const data = Object.values(classCounts);
+
+                const ctx = document.getElementById('myChart').getContext('2d');
+                chartInstance = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Jumlah Data per Label',
+                            data: data,
+                            backgroundColor: [
+                                'rgba(0, 123, 255, 0.7)',
+                                'rgba(220, 53, 69, 0.7)',
+                                'rgba(40, 167, 69, 0.7)',
+                                'rgba(255, 193, 7, 0.7)'
+                            ],
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        scales: { y: { beginAtZero: true } },
+                        plugins: { legend: { display: false } }
+                    }
+                });
+            });
+
+            downloadBtn.addEventListener('click', () => {
+                if (rawData.length === 0) {
+                    alert('Tidak ada data untuk di-download.');
+                    return;
+                }
+                const csvString = Papa.unparse(rawData);
+                const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+                const link = document.createElement('a');
+                const url = URL.createObjectURL(blob);
+                link.setAttribute('href', url);
+                link.setAttribute('download', 'dataset_laptop_processed.csv');
+                link.style.visibility = 'hidden';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            });
+        });
+    </script>
+
+</body>
+</html>
